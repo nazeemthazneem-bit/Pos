@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>iPhone Mobile POS</title>
+<script src="https://unpkg.com/@zxing/library@latest"></script>
+<style>
+  :root {
+    --primary: #1e3a8a; /* Royal Blue */
+    --dark: #0f172a;    /* Black / Slate */
+    --light: #f1f5f9;
+    --card: #ffffff;
+    --border: #cbd5e1;
+    --success: #16a34a;
+    --danger: #dc2626;
+    --ws: #9a3412;
+  }
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--light); color: var(--dark); padding-bottom: 76px; }
+
+  /* Top Header */
+  .top-bar {
+    background: var(--dark);
+    color: #fff;
+    padding: 14px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 3px solid var(--primary);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .top-bar h1 { margin: 0; font-size: 17px; font-weight: 700; }
+  .mode-pill {
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+  }
+  .pill-retail { background: #dbeafe; color: var(--primary); }
+  .pill-wholesale { background: #ffedd5; color: var(--ws); }
+
+  /* Sections */
+  .page { display: none; padding: 12px; max-width: 680px; margin: auto; }
+  .page.active { display: block; }
+
+  .box {
+    background: var(--card);
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 12px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+  }
+  .box h3 { margin: 0 0 10px; font-size: 15px; }
+
+  /* Retail / Wholesale Switch */
+  .switch-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    background: #e2e8f0;
+    padding: 4px;
+    border-radius: 10px;
+    margin-bottom: 10px;
+  }
+  .switch-btn {
+    border: none;
+    padding: 10px;
+    border-radius: 8px;
+    font-weight: 700;
+    font-size: 13px;
+    background: transparent;
+    color: var(--dark);
+    cursor: pointer;
+  }
+  .switch-btn.active-retail { background: var(--primary); color: #fff; }
+  .switch-btn.active-wholesale { background: var(--ws); color: #fff; }
+
+  /* Search & Camera Scan */
+  .search-wrap { display: flex; gap: 8px; }
+  input {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 15px; /* prevents iOS auto-zoom on focus */
+    background: #fff;
+  }
+  label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin-top: 8px; }
+
+  .cam-btn {
+    background: var(--primary);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 0 14px;
+    font-weight: 700;
+    font-size: 13px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  #cam-panel {
+    display: none;
+    margin-top: 10px;
+    background: #000;
+    border-radius: 10px;
+    padding: 10px;
+    text-align: center;
+  }
+  #cam-panel video {
+    width: 100%;
+    max-height: 220px;
+    border-radius: 8px;
+    object-fit: cover;
+  }
+  .stop-btn {
+    margin-top: 8px;
+    background: var(--danger);
+    color: #fff;
+    border: none;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-weight: 700;
+    font-size: 13px;
+  }
+
+  /* Product Grid for iPhone */
+  .prod-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    max-height: 260px;
+    overflow-y: auto;
+    margin-top: 10px;
+  }
+  .prod-card {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+    background: #fff;
+    cursor: pointer;
+  }
+  .prod-card.oos { opacity: 0.45; background: #fee2e2; pointer-events: none; }
+  .prod-title { font-weight: 700; font-size: 13px; margin-bottom: 3px; }
+  .prod-code { font-size: 11px; color: #64748b; }
+  .prod-price { font-weight: 800; font-size: 14px; color: var(--primary); margin-top: 4px; }
+  .prod-price.ws-price { color: var(--ws); }
+  .prod-stock { font-size: 11px; color: #475569; margin-top: 2px; }
+
+  /* Cart & Tables */
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 8px 4px; border-bottom: 1px solid #e2e8f0; font-size: 12px; text-align: left; }
+  th { color: #475569; font-weight: 700; }
+  .mini-btn {
+    padding: 3px 8px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    border-radius: 5px;
+    font-weight: 700;
+    font-size: 12px;
+  }
+  .rm-btn {
+    background: var(--danger);
+    color: #fff;
+    border: none;
+    padding: 4px 7px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  /* Totals & Checkout */
+  .sum-line { display: flex; justify-content: space-between; align-items: center; margin: 7px 0; font-size: 14px; }
+  .sum-line input { width: 125px; padding: 7px 8px; font-size: 14px; text-align: right; }
+  .grand-line { font-size: 18px; font-weight: 800; color: var(--primary); border-top: 2px solid var(--dark); padding-top: 8px; }
+  .btn-main {
+    width: 100%;
+    padding: 13px;
+    border: none;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 800;
+    color: #fff;
+    background: var(--primary);
+    margin-top: 10px;
+    cursor: pointer;
+  }
+  .btn-print { background: var(--success); }
+
+  /* Bottom iPhone Tab Bar */
+  .bottom-nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: #fff;
+    border-top: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    z-index: 30;
+  }
+  .nav-item {
+    border: none;
+    background: transparent;
+    padding: 6px 2px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #64748b;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    cursor: pointer;
+  }
+  .nav-item.active { color: var(--primary); }
+  .nav-ico { font-size: 16px; }
+
+  /* 80mm Thermal Print Format */
+  #receipt-print { display: none; }
+  @media print {
+    body * { visibility: hidden; }
+    #receipt-print, #receipt-print * { visibility: visible; }
+    #receipt-print {
+      display: block !important;
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 72mm;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 12px;
+      color: #000;
+      padding: 2mm;
+    }
+    .p-center { text-align: center; }
+    .p-right { text-align: right; }
+    .p-hr { border-top: 1px dashed #000; margin: 6px 0; }
+    .p-tbl { width: 100%; font-size: 12px; }
+    .p-tbl td, .p-tbl th { padding: 2px 0; border: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <h1 id="hdr-shop">I MAX MOBILE POS</h1>
+  <span id="hdr-mode" class="mode-pill pill-retail">RETAIL</span>
+</div>
+
+<!-- 1. BILLING PAGE -->
+<div id="page-billing" class="page active">
+  <div class="box">
+    <div class="switch-row">
+      <button id="sw-retail" class="switch-btn active-retail" onclick="setMode('retail')">Retail Rate</button>
+      <button id="sw-wholesale" class="switch-btn" onclick="setMode('wholesale')">Wholesale Rate</button>
+    </div>
+
+    <div class="search-wrap">
+      <input type="text" id="q-search" placeholder="Search item or barcode..." oninput="renderGrid()">
+      <button class="cam-btn" onclick="openCam('billing')">📷 Scan</button>
+    </div>
+
+    <div id="cam-panel">
+      <video id="cam-video" playsinline muted></video>
+      <div id="cam-msg" style="color:#e2e8f0; font-size:12px; margin-top:6px;">Align barcode inside camera...</div>
+      <button class="stop-btn" onclick="closeCam()">Close Camera</button>
+    </div>
+
+    <div class="prod-grid" id="prod-grid"></div>
+  </div>
+
+  <div class="box">
+    <h3>Bill Cart</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Item</th>
+          <th>Qty</th>
+          <th>Total</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="cart-body"></tbody>
+    </table>
+
+    <div style="margin-top:10px;">
+      <div class="sum-line">
+        <span>Subtotal</span>
+        <strong id="t-sub">Rs. 0.00</strong>
+      </div>
+      <div class="sum-line">
+        <span>Discount (LKR)</span>
+        <input type="number" id="in-disc" value="0" min="0" oninput="calcBill()">
+      </div>
+      <div class="sum-line grand-line">
+        <span>Grand Total</span>
+        <span id="t-grand">Rs. 0.00</span>
+      </div>
+      <div class="sum-line">
+        <span>Cash Received</span>
+        <input type="number" id="in-cash" placeholder="0" oninput="calcBill()">
+      </div>
+      <div class="sum-line" style="font-weight:700; color:#16a34a;">
+        <span>Balance</span>
+        <span id="t-bal">Rs. 0.00</span>
+      </div>
+      <button class="btn-main btn-print" onclick="checkout()">Complete Sale & Print 80mm</button>
+    </div>
+  </div>
+</div>
+
+<!-- 2. STOCK PAGE -->
+<div id="page-stock" class="page">
+  <div class="box">
+    <h3>Add Stock Item</h3>
+    <label>Barcode</label>
+    <div class="search-wrap">
+      <input type="text" id="s-code" placeholder="Scan or type barcode">
+      <button class="cam-btn" onclick="openCam('stock')">📷 Scan</button>
+    </div>
+    <label>Item Name</label>
+    <input type="text" id="s-name" placeholder="e.g., iPhone Charger 20W">
+    <label>Retail Price (LKR)</label>
+    <input type="number" id="s-retail" placeholder="3500">
+    <label>Wholesale Price (LKR)</label>
+    <input type="number" id="s-ws" placeholder="2800">
+    <label>Stock Quantity</label>
+    <input type="number" id="s-qty" placeholder="10">
+    <button class="btn-main" onclick="addStock()">+ Save to Stock</button>
+  </div>
+
+  <div class="box">
+    <h3>Stock List</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Item</th>
+          <th>Retail / WS</th>
+          <th>Qty</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="stock-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- 3. SALES PAGE -->
+<div id="page-sales" class="page">
+  <div class="box">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <h3 style="margin:0;">Sales History</h3>
+      <strong id="sales-total" style="color:var(--primary);">Rs. 0.00</strong>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Bill</th>
+          <th>Mode</th>
+          <th>Amount</th>
+          <th>Print</th>
+        </tr>
+      </thead>
+      <tbody id="sales-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- 4. SETTINGS PAGE -->
+<div id="page-settings" class="page">
+  <div class="box">
+    <h3>Shop & 80mm Receipt Details</h3>
+    <label>Shop Name</label>
+    <input type="text" id="cfg-name">
+    <label>Address</label>
+    <input type="text" id="cfg-addr">
+    <label>Phone Number</label>
+    <input type="text" id="cfg-phone">
+    <label>Receipt Footer</label>
+    <input type="text" id="cfg-foot">
+    <button class="btn-main" onclick="saveCfg()">Save Settings</button>
+  </div>
+</div>
+
+<!-- BOTTOM NAV -->
+<div class="bottom-nav">
+  <button class="nav-item active" id="nav-billing" onclick="goPage('billing')"><span class="nav-ico">🧾</span>Billing</button>
+  <button class="nav-item" id="nav-stock" onclick="goPage('stock')"><span class="nav-ico">📦</span>Stock</button>
+  <button class="nav-item" id="nav-sales" onclick="goPage('sales')"><span class="nav-ico">📊</span>Sales</button>
+  <button class="nav-item" id="nav-settings" onclick="goPage('settings')"><span class="nav-ico">⚙️</span>Settings</button>
+</div>
+
+<!-- 80MM RECEIPT -->
+<div id="receipt-print">
+  <div class="p-center">
+    <strong style="font-size:15px;" id="p-shop"></strong><br>
+    <span id="p-addr"></span><br>
+    Tel: <span id="p-phone"></span>
+  </div>
+  <div class="p-hr"></div>
+  <div>
+    Bill: <span id="p-bill"></span> | <span id="p-mode"></span><br>
+    Date: <span id="p-date"></span>
+  </div>
+  <div class="p-hr"></div>
+  <table class="p-tbl">
+    <thead>
+      <tr>
+        <th style="text-align:left;">Item</th>
+        <th class="p-right">Qty</th>
+        <th class="p-right">LKR</th>
+      </tr>
+    </thead>
+    <tbody id="p-items"></tbody>
+  </table>
+  <div class="p-hr"></div>
+  <table class="p-tbl">
+    <tr><td>Subtotal:</td><td class="p-right" id="p-sub"></td></tr>
+    <tr><td>Discount:</td><td class="p-right" id="p-disc"></td></tr>
+    <tr><td><strong>TOTAL:</strong></td><td class="p-right"><strong id="p-grand"></strong></td></tr>
+    <tr><td>Cash:</td><td class="p-right" id="p-cash"></td></tr>
+    <tr><td>Balance:</td><td class="p-right" id="p-bal"></td></tr>
+  </table>
+  <div class="p-hr"></div>
+  <div class="p-center" id="p-foot"></div>
+</div>
+
+<script>
+  let items = JSON.parse(localStorage.getItem('iph_pos_items')) || [
+    { id: 1, code: '890001', name: '20W Charger', retail: 3500, ws: 2700, qty: 15 },
+    { id: 2, code: '890002', name: 'Tempered Glass', retail: 800, ws: 450, qty: 30 },
+    { id: 3, code: '890003', name: 'Type
